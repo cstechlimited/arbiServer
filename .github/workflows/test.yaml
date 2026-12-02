@@ -1,0 +1,65 @@
+name: Run Trader24 (LIVE)
+
+on:
+  workflow_dispatch:          # manual trigger – add `schedule:` if you want cron
+
+jobs:
+  run-trader:
+    runs-on: ubuntu-latest
+
+    steps:
+      # 1. Pull the repo so test.js + harvest-cookies.js are in the working dir
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # 2. Node ≥ 18 (your script uses global fetch)
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      # 3. Playwright + a real Chromium build (handles JS challenges)
+      - name: Install Playwright + Chromium
+        run: |
+          npm init -y
+          npm install playwright
+          npx playwright install --with-deps chromium
+
+      # 4. Visit betway.com, solve the JS challenge, dump all cookies
+      - name: Harvest Betway cookies
+        run: node harvest-cookies.js
+
+      # 5. Sanity-check that the harvest actually produced something
+      - name: Verify cookies harvested
+        run: |
+          test -s betway-cookie.txt || { echo "❌ betway-cookie.txt is empty"; exit 1; }
+          BYTES=$(wc -c < betway-cookie.txt)
+          NAMES=$(tr ';' '\n' < betway-cookie.txt | cut -d= -f1 | tr -d ' ' | tr '\n' ',')
+          echo "✅ cookie length: ${BYTES} bytes"
+          echo "✅ cookie names : ${NAMES}"
+
+      # 6. Run test.js (Betway TCP trace) with the harvested cookie
+      - name: Run test.js (Betway TCP Trace)
+        run: |
+          set -euo pipefail
+
+          # Read the harvested cookie into a shell variable.
+          BW_COOKIE="$(cat betway-cookie.txt)"
+          echo "✅ passing cookie of length ${#BW_COOKIE} via --cookie"
+
+          # Build the arg list once. Using a bash array keeps semicolons,
+          # spaces, '=' etc. inside the cookie string intact.
+          ARGS=(
+            --cookie "$BW_COOKIE"
+            --verbose
+          )
+
+          if command -v systemd-inhibit >/dev/null 2>&1 \
+             && systemd-inhibit --what=sleep:idle --why="tcp trace session" true 2>/dev/null; then
+            echo "▶ systemd-inhibit usable — running under inhibitor"
+            exec systemd-inhibit --what=sleep:idle --why="tcp trace session" \
+                 node test.js "${ARGS[@]}"
+          else
+            echo "⚠️  systemd-inhibit unavailable — falling back to plain node"
+            exec node test.js "${ARGS[@]}"
+          fi
