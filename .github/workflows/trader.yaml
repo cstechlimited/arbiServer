@@ -1,7 +1,7 @@
 name: Run Trader24 (LIVE)
 
 on:
-  workflow_dispatch:          # manual trigger – add `schedule:` if you need cron
+  workflow_dispatch:          # manual trigger – add `schedule:` if you want cron
 
 jobs:
   run-trader:
@@ -29,40 +29,44 @@ jobs:
       - name: Harvest Betway cookies
         run: node harvest-cookies.js
 
-      # 5. Expose the cookie string to later steps as $BW_COOKIE
-      - name: Export BW_COOKIE
+      # 5. Sanity‑check that the harvest actually produced something
+      - name: Verify cookies harvested
         run: |
-          COOKIE=$(cat betway-cookie.txt)
-          echo "BW_COOKIE=$COOKIE" >> "$GITHUB_ENV"
-          echo "✅ BW_COOKIE set (length ${#COOKIE})"
+          test -s betway-cookie.txt || { echo "❌ betway-cookie.txt is empty"; exit 1; }
+          BYTES=$(wc -c < betway-cookie.txt)
+          NAMES=$(tr ';' '\n' < betway-cookie.txt | cut -d= -f1 | tr -d ' ' | tr '\n' ',')
+          echo "✅ cookie length: ${BYTES} bytes"
+          echo "✅ cookie names : ${NAMES}"
 
-      # 6. Run your exact command.
-      #    GitHub runners *do* have systemd as PID 1, but there is no active
-      #    login session, so `systemd-inhibit` often aborts with
-      #    "Failed to inhibit: Access denied". We try it first (as requested)
-      #    and transparently fall back to a plain `node` invocation if it fails.
+      # 6. Run trader24.js with the cookie passed via --bw-cookie
       - name: Run trader24.js (LIVE)
         run: |
           set -euo pipefail
 
-          CMD="node trader24.js \
-            --fb 8109995000 \
-            --bw 8109995000 \
-            --password Sannekume5 \
-            --live \
-            --stake 500 \
-            --sb 9136643146 \
-            --no-canary \
-            --max-roi 100"
+          # Read the harvested cookie into a shell variable.
+          BW_COOKIE="$(cat betway-cookie.txt)"
+          echo "✅ passing cookie of length ${#BW_COOKIE} via --bw-cookie"
 
-          echo "▶ command: systemd-inhibit --what=sleep:idle --why='trading session' $CMD"
+          # Build the arg list once.  Using a bash array keeps semicolons,
+          # spaces, '=' etc. inside the cookie string intact.
+          ARGS=(
+            --fb 8109995000
+            --bw 8109995000
+            --password Sannekume5
+            --live
+            --stake 500
+            --sb 9136643146
+            --no-canary
+            --max-roi 100
+            --bw-cookie "$BW_COOKIE"
+          )
 
           if command -v systemd-inhibit >/dev/null 2>&1 \
-             && systemd-inhibit --what=sleep:idle --why="trading session" \
-                  true 2>/dev/null; then
-            echo "▶ systemd-inhibit is usable — running under inhibitor"
-            exec systemd-inhibit --what=sleep:idle --why="trading session" $CMD
+             && systemd-inhibit --what=sleep:idle --why="trading session" true 2>/dev/null; then
+            echo "▶ systemd-inhibit usable — running under inhibitor"
+            exec systemd-inhibit --what=sleep:idle --why="trading session" \
+                 node trader24.js "${ARGS[@]}"
           else
-            echo "⚠️  systemd-inhibit unavailable/no logind session on runner — falling back to plain node"
-            exec $CMD
+            echo "⚠️  systemd-inhibit unavailable — falling back to plain node"
+            exec node trader24.js "${ARGS[@]}"
           fi
