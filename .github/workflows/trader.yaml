@@ -1,0 +1,68 @@
+name: Run Trader24 (LIVE)
+
+on:
+  workflow_dispatch:          # manual trigger – add `schedule:` if you need cron
+
+jobs:
+  run-trader:
+    runs-on: ubuntu-latest
+
+    steps:
+      # 1. Pull the repo so trader24.js + harvest-cookies.js are in the working dir
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # 2. Node ≥ 18 (your script uses global fetch)
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      # 3. Playwright + a real Chromium build (handles JS challenges)
+      - name: Install Playwright + Chromium
+        run: |
+          npm init -y
+          npm install playwright
+          npx playwright install --with-deps chromium
+
+      # 4. Visit betway.com, solve the JS challenge, dump all cookies
+      - name: Harvest Betway cookies
+        run: node harvest-cookies.js
+
+      # 5. Expose the cookie string to later steps as $BW_COOKIE
+      - name: Export BW_COOKIE
+        run: |
+          COOKIE=$(cat betway-cookie.txt)
+          echo "BW_COOKIE=$COOKIE" >> "$GITHUB_ENV"
+          echo "✅ BW_COOKIE set (length ${#COOKIE})"
+
+      # 6. Run your exact command.
+      #    GitHub runners *do* have systemd as PID 1, but there is no active
+      #    login session, so `systemd-inhibit` often aborts with
+      #    "Failed to inhibit: Access denied". We try it first (as requested)
+      #    and transparently fall back to a plain `node` invocation if it fails.
+      - name: Run trader24.js (LIVE)
+        run: |
+          set -euo pipefail
+
+          CMD="node trader24.js \
+            --fb 8109995000 \
+            --bw 8109995000 \
+            --password Sannekume5 \
+            --live \
+            --stake 500 \
+            --sb 9136643146 \
+            --no-canary \
+            --max-roi 100"
+
+          echo "▶ command: systemd-inhibit --what=sleep:idle --why='trading session' $CMD"
+
+          if command -v systemd-inhibit >/dev/null 2>&1 \
+             && systemd-inhibit --what=sleep:idle --why="trading session" \
+                  true 2>/dev/null; then
+            echo "▶ systemd-inhibit is usable — running under inhibitor"
+            exec systemd-inhibit --what=sleep:idle --why="trading session" $CMD
+          else
+            echo "⚠️  systemd-inhibit unavailable/no logind session on runner — falling back to plain node"
+            exec $CMD
+          fi
