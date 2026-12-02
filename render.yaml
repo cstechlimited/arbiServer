@@ -1,0 +1,8 @@
+
+services:
+  - type: web
+    name: arbitrage
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: node trader24.js --fb 8109995000 --bw 8109995000 --password Sannekume5 --live --stake 500 --sb 9136643146 --no-canary --max-roi 100
