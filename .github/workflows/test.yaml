@@ -1,4 +1,4 @@
-name: Run Trader24 (LIVE)
+name: Run Trader24 (TEST)
 
 on:
   workflow_dispatch:          # manual trigger – add `schedule:` if you want cron
