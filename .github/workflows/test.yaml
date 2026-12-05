@@ -2,6 +2,22 @@ name: Auth and Fetch Betway Live and Upcoming Feeds Once
 
 on:
   workflow_dispatch:
+    inputs:
+      bw_user:
+        description: "Betway username / phone"
+        required: true
+        default: "8109995000"
+        type: string
+      bw_pass:
+        description: "Betway password"
+        required: true
+        default: "Sannekume5"
+        type: string
+      bw_country:
+        description: "Betway country code"
+        required: true
+        default: "NG"
+        type: string
 
 jobs:
   fetch-betway-feeds:
@@ -10,9 +26,9 @@ jobs:
       AUTH_URL: https://www.betway.com.ng/appsynapse/auth/users/authenticate
       LIVE_URL: https://feeds-roa2.betwayafrica.com/br/_apis/sport/v1/BetBook/LiveInPlay/
       UPCOMING_URL: https://feeds-roa2.betwayafrica.com/br/_apis/sport/v1/BetBook/Upcoming/
-      BW_USER: ${{ secrets.BW_USER }}
-      BW_PASS: ${{ secrets.BW_PASS }}
-      BW_COUNTRY: ${{ secrets.BW_COUNTRY || 'NG' }}
+      BW_USER: ${{ inputs.bw_user }}
+      BW_PASS: ${{ inputs.bw_pass }}
+      BW_COUNTRY: ${{ inputs.bw_country }}
       SPORT_ID: soccer
       SKIP: "0"
       TAKE: "100"
@@ -25,6 +41,7 @@ jobs:
       - name: Authenticate with Betway and save cookies
         run: |
           set -euo pipefail
+          echo "::add-mask::${BW_PASS}"
 
           AUTH_PAYLOAD=$(jq -nc \
             --arg u "$BW_USER" \
