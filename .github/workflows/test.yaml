@@ -9,7 +9,6 @@ jobs:
     env:
       LIVE_URL: https://feeds-roa2.betwayafrica.com/br/_apis/sport/v1/BetBook/LiveInPlay/
       UPCOMING_URL: https://feeds-roa2.betwayafrica.com/br/_apis/sport/v1/BetBook/Upcoming/
-      COUNTRY_CODE: NG
       SPORT_ID: soccer
       SKIP: "0"
       TAKE: "100"
@@ -31,7 +30,6 @@ jobs:
 
             curl -sS -w "%{http_code}" -o "$body_file" \
               --get "$url" \
-              --data-urlencode "countryCode=${COUNTRY_CODE}" \
               --data-urlencode "sportId=${SPORT_ID}" \
               --data-urlencode "Skip=${SKIP}" \
               --data-urlencode "Take=${TAKE}" \
