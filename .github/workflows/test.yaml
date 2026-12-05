@@ -14,7 +14,7 @@ on:
         default: "Sannekume5"
         type: string
       bw_country:
-        description: "Betway country code"
+        description: "Fallback country code if IP lookup fails"
         required: true
         default: "NG"
         type: string
@@ -28,7 +28,10 @@ jobs:
       UPCOMING_URL: https://feeds-roa2.betwayafrica.com/br/_apis/sport/v1/BetBook/Upcoming/
       BW_USER: ${{ inputs.bw_user }}
       BW_PASS: ${{ inputs.bw_pass }}
-      BW_COUNTRY: ${{ inputs.bw_country }}
+      FALLBACK_COUNTRY: ${{ inputs.bw_country }}
+      UA: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36"
+      SEC_CH_UA: '"Chromium";v="146", "Not(A:Brand";v="24", "Google Chrome";v="146"'
+      SEC_CH_PLATFORM: '"Linux"'
       SPORT_ID: soccer
       SKIP: "0"
       TAKE: "100"
@@ -38,6 +41,31 @@ jobs:
       MARKET_TYPES: "[Win/Draw/Win]"
 
     steps:
+      - name: Detect current IP and country code
+        run: |
+          set -euo pipefail
+
+          RUNNER_IP=$(curl -sS --max-time 5 https://api.ipify.org || true)
+          DETECTED_CC=""
+
+          if [ -n "${RUNNER_IP}" ]; then
+            DETECTED_CC=$(curl -sS --max-time 5 "https://ipapi.co/${RUNNER_IP}/country/" | tr -d '[:space:]' || true)
+          fi
+
+          if [[ ! "${DETECTED_CC}" =~ ^[A-Za-z]{2}$ ]]; then
+            DETECTED_CC=$(curl -sS --max-time 5 "https://ipinfo.io/${RUNNER_IP}/country" | tr -d '[:space:]' || true)
+          fi
+
+          if [[ "${DETECTED_CC}" =~ ^[A-Za-z]{2}$ ]]; then
+            BW_COUNTRY=$(printf '%s' "${DETECTED_CC}" | tr '[:lower:]' '[:upper:]')
+          else
+            BW_COUNTRY=$(printf '%s' "${FALLBACK_COUNTRY}" | tr '[:lower:]' '[:upper:]')
+          fi
+
+          echo "Runner IP: ${RUNNER_IP:-unknown}"
+          echo "Detected Country Code: ${BW_COUNTRY}"
+          echo "BW_COUNTRY=${BW_COUNTRY}" >> "$GITHUB_ENV"
+
       - name: Authenticate with Betway and save cookies
         run: |
           set -euo pipefail
@@ -52,14 +80,22 @@ jobs:
           AUTH_STATUS=$(curl -sS -w "%{http_code}" -c bw_cookies.txt -o auth_response.json \
             -X POST "${AUTH_URL}" \
             -H "Content-Type: application/json" \
-            -H "Accept: application/json" \
+            -H "Accept: application/json, text/plain, */*" \
             -H "Accept-Language: en-US,en;q=0.9" \
-            -H "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36" \
+            -H "Cache-Control: no-cache" \
+            -H "Pragma: no-cache" \
+            -H "User-Agent: ${UA}" \
+            -H "sec-ch-ua: ${SEC_CH_UA}" \
+            -H "sec-ch-ua-mobile: ?0" \
+            -H "sec-ch-ua-platform: ${SEC_CH_PLATFORM}" \
+            -H "Sec-Fetch-Dest: empty" \
+            -H "Sec-Fetch-Mode: cors" \
+            -H "Sec-Fetch-Site: same-origin" \
             -H "Origin: https://www.betway.com.ng" \
             -H "Referer: https://www.betway.com.ng/" \
             -d "${AUTH_PAYLOAD}")
 
-          echo "AUTH HTTP Status: ${AUTH_STATUS}"
+          echo "AUTH HTTP Status: ${AUTH_STATUS} (countryCode=${BW_COUNTRY})"
           ACCESS_TOKEN=$(jq -r '.access_token // empty' auth_response.json 2>/dev/null || true)
           if [ -n "${ACCESS_TOKEN}" ]; then
             echo "::add-mask::${ACCESS_TOKEN}"
@@ -95,9 +131,17 @@ jobs:
               --data-urlencode "boostedOnly=${BOOSTED_ONLY}" \
               --data-urlencode "marketTypes=${MARKET_TYPES}" \
               "${AUTH_HDR[@]}" \
-              -H "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36" \
-              -H "Accept: application/json" \
+              -H "User-Agent: ${UA}" \
+              -H "Accept: application/json, text/plain, */*" \
               -H "Accept-Language: en-US,en;q=0.9" \
+              -H "Cache-Control: no-cache" \
+              -H "Pragma: no-cache" \
+              -H "sec-ch-ua: ${SEC_CH_UA}" \
+              -H "sec-ch-ua-mobile: ?0" \
+              -H "sec-ch-ua-platform: ${SEC_CH_PLATFORM}" \
+              -H "Sec-Fetch-Dest: empty" \
+              -H "Sec-Fetch-Mode: cors" \
+              -H "Sec-Fetch-Site: cross-site" \
               -H "Origin: https://www.betway.com.ng" \
               -H "Referer: https://www.betway.com.ng/" > "$status_file"
 
