@@ -86,6 +86,7 @@ jobs:
 
             curl -sS -w "%{http_code}" -b bw_cookies.txt -o "$body_file" \
               --get "$url" \
+              --data-urlencode "countryCode=${BW_COUNTRY}" \
               --data-urlencode "sportId=${SPORT_ID}" \
               --data-urlencode "Skip=${SKIP}" \
               --data-urlencode "Take=${TAKE}" \
