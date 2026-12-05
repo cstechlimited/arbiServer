@@ -1,27 +1,54 @@
-name: Run Trader24 (TEST)
+name: Fetch Betway Live and Upcoming Feeds Once
 
 on:
   workflow_dispatch:
 
 jobs:
-  run-trader:
+  fetch-betway-feeds:
     runs-on: ubuntu-latest
+    env:
+      LIVE_URL: https://feeds-roa2.betwayafrica.com/br/_apis/sport/v1/BetBook/LiveInPlay/
+      UPCOMING_URL: https://feeds-roa2.betwayafrica.com/br/_apis/sport/v1/BetBook/Upcoming/
+      COUNTRY_CODE: NG
+      SPORT_ID: soccer
+      SKIP: "0"
+      TAKE: "100"
+      CULTURE_CODE: en-US
+      IS_ESPORT: "false"
+      BOOSTED_ONLY: "false"
+      MARKET_TYPES: "[Win/Draw/Win]"
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-
-      - name: Install dependencies
+      - name: Curl LiveInPlay and Upcoming feeds once and print exact responses
         run: |
-          pip install requests
-          if [ -f requirements.txt ]; then
-            pip install -r requirements.txt
-          fi
+          set -euo pipefail
 
-      - name: Run v8.py
-        run: python3 v8.py --username 8109995000 Sannekume5
+          fetch_once() {
+            local label="$1"
+            local url="$2"
+            local status_file="${label}_status.txt"
+            local body_file="${label}_response.body"
+
+            curl -sS -w "%{http_code}" -o "$body_file" \
+              --get "$url" \
+              --data-urlencode "countryCode=${COUNTRY_CODE}" \
+              --data-urlencode "sportId=${SPORT_ID}" \
+              --data-urlencode "Skip=${SKIP}" \
+              --data-urlencode "Take=${TAKE}" \
+              --data-urlencode "cultureCode=${CULTURE_CODE}" \
+              --data-urlencode "isEsport=${IS_ESPORT}" \
+              --data-urlencode "boostedOnly=${BOOSTED_ONLY}" \
+              --data-urlencode "marketTypes=${MARKET_TYPES}" \
+              -H "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36" \
+              -H "Accept: application/json" \
+              -H "Accept-Language: en-US,en;q=0.9" \
+              -H "Origin: https://www.betway.com.ng" \
+              -H "Referer: https://www.betway.com.ng/" > "$status_file"
+
+            echo "=== ${label} (HTTP $(cat "$status_file")) ==="
+            cat "$body_file"
+            echo ""
+          }
+
+          fetch_once "LIVE" "$LIVE_URL"
+          fetch_once "UPCOMING" "$UPCOMING_URL"
