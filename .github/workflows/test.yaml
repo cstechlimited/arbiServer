@@ -26,4 +26,4 @@ jobs:
           python3 -m pip install requests
 
       - name: Run naira.py
-        run: python3 naira.py --user 8109995000 --password Sannekume5 
+        run: python3 naira.py --user 8109959000 --password Sannekume5 
